@@ -1,38 +1,59 @@
-name: Github Avtions 테스트
-
+name: CI/CD - hello-api
 
 on:
   push:
     branches:
       - main
 
+env:
+  IMAGE_NAME: ${{ vars.DOCKERHUB_USERNAME }}/hello-api
+
 jobs:
-  my-deploy-job:
+  # 1) 이미지 빌드 및 Docker Hub 푸시
+  build-and-push:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Hello World
-        run: echo "Hello World"
+      - name: 코드 체크아웃
+        uses: actions/checkout@v6
 
+      # Buildx 설정
+      - name: Buildx 설정
+        uses: docker/setup-buildx-action@v4
 
-      - name: 명령어 실행
-        run: echo "Good Mornig"
+      # Docker Hub 로그인
+      - name: Docker Hub 로그인
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Github Actions 자체에 저장되어 있는 변수 사용해보기
-        run: |
-          echo $GITHUB_SHA
-          echo $GITHUB_REPOSITORY
-          echo "3. 워크플로우를 실행한 사람: $GITHUB_ACTOR"
-          echo "4. 현재 실행 중인 브랜치: $GITHUB_REF_NAME"
-          echo "5. 이 워크플로우의 실행 번호(몇 번째 빌드?): $GITHUB_RUN_NUMBER"
-          echo "6. 워크플로우를 유발한 이벤트: $GITHUB_EVENT_NAME"
-          echo "7. 현재 액션이 돌아가는 OS: $RUNNER_OS"
-          echo "8. 가상 환경의 기본 작업 경로: $GITHUB_WORKSPACE"
+      # Dockerfile로 이미지 빌드 후 푸시
+      - name: 이미지 빌드 및 푸시
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          tags: ${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: github secrets
-        env:
-          DB_PASSWORD: ${{secrets.DB.PASSWORD}}
-          API_KEY: ${{secrets.API_KEY}}
-        run:
-          echo "DB_PASSWORD: $DB_PASSWORD"
-          echo "API_KEY: $API_KEY"
+  # 2) EC2 배포
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: EC2 배포
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          command_timeout: 10m
+          script: |
+            set -e
+            cd /home/ec2-user/app
+            ./deploy.sh

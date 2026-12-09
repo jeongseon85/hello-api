@@ -1,56 +1,60 @@
+# ---------- blue/green 공통 설정 ----------
+x-app-common: &app-common
+  image: "${DOCKER_IMAGE}:${APP_TAG:-latest}"
+  environment:
+    DB_URL: "jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ync}"
+    DB_USERNAME: "${MYSQL_USER:-root}"
+    DB_PASSWORD: "${MYSQL_PASSWORD}"
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    TZ: Asia/Seoul
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  stop_grace_period: 40s # Spring 종료 대기 시간보다 길게 설정
+  restart: unless-stopped
+
 services:
+  # ---------- MySQL ----------
   mysql:
     image: mysql:8.4
     container_name: ync-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ync123!@#}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-ync}
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD}"
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-ync}"
       TZ: Asia/Seoul
-    ports:
-      - "3307:3306"
     volumes:
       - ync-mysql-data:/var/lib/mysql
-    healthcheck: # MySQL이 "접속 가능" 상태인지 확인
-      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-ync123!@#}" ]
-      interval: 5s # 5초마다 상태 검사 실행
-      timeout: 3s # 검사 1회가 3초 안에 응답 없으면 실패로 처리
-      retries: 20 # 연속 20번 실패하면 unhealthy로 판정
-      start_period: 20s # 시작 후 20초 동안은 실패해도 retries에 세지 않음 (초기화 시간 보장)
-    restart: unless-stopped #컨테이너가 멈췄을 때 Docker가 자동으로 다시 시작하도록 하는 재시작 정책
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "mysqladmin",
+          "ping",
+          "-h",
+          "localhost",
+          "-uroot",
+          "-p${MYSQL_ROOT_PASSWORD}"
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
 
-
+  # ---------- Redis ----------
   redis:
     image: redis:7-alpine
     container_name: ync-redis
-    ports:
-      - "6380:6379"
     volumes:
       - ync-redis-data:/data
-    healthcheck: # MySQL이 "접속 가능" 상태인지 확인
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 5s # 5초마다 상태 검사 실행
-      timeout: 3s # 검사 1회가 3초 안에 응답 없으면 실패로 처리
-      retries: 20 # 연속 20번 실패하면 unhealthy로 판정
-      start_period: 20s # 시작 후 20초 동안은 실패해도 retries에 세지 않음 (초기화 시간 보장)
-    restart: unless-stopped #컨테이너가 멈췄을 때 Docker가 자동으로 다시 시작하도록 하는 재시작 정책
-
-  app:
-    build: .
-    image: hello-api:1.0
-    container_name: hello-api
-    ports:
-      - "8080:8080"
-    environment:
-      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ync}
-      DB_USERNAME: ${MYSQL_USER:-root}
-      DB_PASSWORD: ${MYSQL_PASSWORD:-ync123!@#}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
 volumes:
